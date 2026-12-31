@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>乃木フェス スコア簡易計算ツール</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <div>
+        <h1>乃木フェス スコア簡易計算</h1>
+        <p class="lead">5枚編成のGP・ノーツ区間からスコアを算出（コンボ補正後のポイントにスコアUPが乗算）。</p>
+      </div>
+      <div class="kpi-strip">
+        <div class="kpi-pill">総GP <strong id="total-gp">0</strong></div>
+        <div class="kpi-pill">発動ノーツ <strong id="total-active-notes">0</strong></div>
+      </div>
+    </header>
+
+    <form id="calc-form" class="card">
+      <div class="song-bar">
+        <label>
+          <span>楽曲の総ノーツ数</span>
+          <input type="number" id="notes" min="1" max="10000" step="1" value="750" required style="max-width: 180px;" />
+        </label>
+        <label>
+          <span>リーダースキル（GPアップ率 %）</span>
+          <input type="number" id="leaderGpBoost" min="0" max="500" step="1" value="0" required style="max-width: 180px;" />
+        </label>
+      </div>
+
+      <div id="cards-container" class="cards-list"></div>
+
+      <div class="actions">
+        <button type="button" id="save-preset">編成を保存</button>
+        <button type="button" id="reset-btn" class="secondary">初期値に戻す</button>
+      </div>
+    </form>
+
+    <section class="card result">
+      <div class="result-top">
+        <div>
+          <div class="total-label">推定合計スコア</div>
+          <div id="total-score" class="total-score">0</div>
+        </div>
+      </div>
+
+      <div class="ratio-bar" aria-label="スコア内訳比率">
+        <div id="bar-base" class="ratio-base" style="width: 60%;"></div>
+        <div id="bar-combo" class="ratio-combo" style="width: 20%;"></div>
+        <div id="bar-skill" class="ratio-skill" style="width: 20%;"></div>
+      </div>
+
+      <dl class="breakdown">
+        <div><dt>基礎ノーツスコア</dt><dd id="base-score">0</dd></div>
+        <div><dt>コンボ補正加算</dt><dd id="combo-score">0</dd></div>
+        <div><dt>スコアUP加算</dt><dd id="skill-score">0</dd></div>
+      </dl>
+
+      <ul id="card-contributions" class="contrib-list"></ul>
+    </section>
+
+    <section class="card">
+      <h2>保存した編成</h2>
+      <ul id="preset-list" class="preset-list"></ul>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
