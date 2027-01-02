@@ -2,7 +2,7 @@ const STORAGE_KEY_STATE = "nogifes_sim_state_v9";
 const STORAGE_KEY_PRESETS = "nogifes_sim_presets_v9";
 const STORAGE_KEY_CARD_MASTER = "nogifes_card_master_v9";
 const STORAGE_KEY_SKILL_MASTER = "nogifes_skill_master_v9";
-const GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbz0YP_8lUW7qNRzp_3tM-QGl4kl5qC5etK4wK5dX9IrrZAvc2jBkzLIyDldKQNwIZpmGw/exec";
+const GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbxVNhyTbDHAApx2ehfH9ZoxlS39jGe1TysBLSIN0jqcC8-dvyJg2UFxXEoRkEZGeIMopQ/exec";
 const CARD_COUNT = 5;
 
 const EMPTY_SKILL = {
@@ -536,22 +536,25 @@ async function fetchAllMastersInternal() {
   try {
     const res = await fetch(GAS_WEB_APP_URL, { method: "GET", cache: "no-store" });
     const data = await res.json();
-    if (!data.ok || !Array.isArray(data.cards)) {
-      throw new Error(data.error || "カード一覧の取得に失敗しました");
+    console.log("GAS doGet response:", data);
+
+    if (!data || !data.ok || !Array.isArray(data.cards)) {
+      throw new Error(data?.error || "カード一覧の取得に失敗しました");
     }
     cardMaster = data.cards;
     localStorage.setItem(STORAGE_KEY_CARD_MASTER, JSON.stringify(cardMaster));
 
     let skillsWarning = "";
-    if (Array.isArray(data.skills)) {
-      skillMaster = data.skills.map(normalizeSkillRecord).filter((s) => s.id && s.name);
+    const rawSkills = data?.skills ?? data?.data?.skills;
+    if (Array.isArray(rawSkills)) {
+      skillMaster = rawSkills.map(normalizeSkillRecord).filter((s) => s.id && s.name);
       saveSkillMaster();
     } else {
       loadCachedSkillMaster();
-      skillsWarning =
-        data.skills === undefined
-          ? "GAS 応答に skills 配列が含まれません（Code.gs 未更新または再デプロイ待ちの可能性）"
-          : `GAS 応答の skills が配列ではありません（型: ${typeof data.skills}）`;
+      const keys = data && typeof data === "object" ? Object.keys(data).join(",") : typeof data;
+      const skillType =
+        rawSkills === undefined ? "undefined" : Array.isArray(rawSkills) ? "array" : typeof rawSkills;
+      skillsWarning = `GAS 応答に skills 配列が含まれません（keys=[${keys}], skillsType=${skillType}）`;
     }
 
     renderSkillSelects();
