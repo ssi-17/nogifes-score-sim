@@ -126,16 +126,18 @@ async function runMasterTask(action, { cardId = "", statusText, fn }) {
 }
 
 function attributeLabel(attribute) {
-  if (attribute === "smile") return "スマイル";
-  if (attribute === "cool") return "クール";
-  if (attribute === "pure") return "ピュア";
+  if (attribute === "sun") return "太陽";
+  if (attribute === "star") return "星";
+  if (attribute === "moon") return "月";
   return "-";
 }
 
 function typeLabel(type) {
-  if (type === "vocal") return "ボーカル";
-  if (type === "dance") return "ダンス";
-  if (type === "visual") return "ビジュアル";
+  if (type === "rhythm") return "リズム";
+  if (type === "melody") return "メロディ";
+  if (type === "harmony") return "ハーモニー";
+  if (type === "groove") return "グルーヴ";
+  if (type === "beat") return "ビート";
   return "-";
 }
 
@@ -169,18 +171,20 @@ function buildCardInputs() {
           属性
           <select data-idx="${i}" data-field="attribute">
             <option value="">未選択</option>
-            <option value="smile">スマイル</option>
-            <option value="cool">クール</option>
-            <option value="pure">ピュア</option>
+            <option value="sun">太陽</option>
+            <option value="star">星</option>
+            <option value="moon">月</option>
           </select>
         </label>
         <label>
           タイプ
           <select data-idx="${i}" data-field="type">
             <option value="">未選択</option>
-            <option value="vocal">ボーカル</option>
-            <option value="dance">ダンス</option>
-            <option value="visual">ビジュアル</option>
+            <option value="rhythm">リズム</option>
+            <option value="melody">メロディ</option>
+            <option value="harmony">ハーモニー</option>
+            <option value="groove">グルーヴ</option>
+            <option value="beat">ビート</option>
           </select>
         </label>
         <label>GP<input type="number" data-idx="${i}" data-field="gp" min="0" step="100" placeholder="例: 18000" /></label>
