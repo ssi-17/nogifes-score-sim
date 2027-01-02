@@ -10,6 +10,7 @@
   --danger: #d9385a;
   --rate: #7c3aed;
   --combo: #0284c7;
+  --split: #d97706;
   --none: #64748b;
   --radius: 12px;
 }
@@ -108,12 +109,16 @@ select:focus {
   background: var(--surface-alt);
 }
 
-.card-row[data-skill="score_rate"] {
+.card-row[data-skill="rate"] {
   border-left-color: var(--rate);
 }
 
-.card-row[data-skill="combo_fixed"] {
+.card-row[data-skill="combo"] {
   border-left-color: var(--combo);
+}
+
+.card-row[data-skill="split"] {
+  border-left-color: var(--split);
 }
 
 .card-head {
@@ -147,13 +152,18 @@ select:focus {
   color: #0369a1;
 }
 
+.skill-badge.split {
+  background: #fef3c7;
+  color: #b45309;
+}
+
 .card-master-pick {
   margin-bottom: 8px;
 }
 
 .card-fields {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -392,7 +402,6 @@ h3 {
     grid-template-columns: 1fr;
   }
 
-  .card-fields,
   .master-fields {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
