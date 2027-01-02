@@ -187,7 +187,7 @@ function buildCardInputs() {
             <option value="beat">ビート</option>
           </select>
         </label>
-        <label>GP<input type="number" data-idx="${i}" data-field="gp" min="0" step="100" placeholder="例: 18000" /></label>
+        <label>GP<input type="number" data-idx="${i}" data-field="gp" min="0" step="any" placeholder="例: 18000" /></label>
         <label>
           スキル種別
           <select data-idx="${i}" data-field="skillType">
@@ -198,7 +198,7 @@ function buildCardInputs() {
         </label>
         <label>必要ノーツ数<input type="number" data-idx="${i}" data-field="requiredNotes" min="0" step="1" placeholder="例: 50" /></label>
         <label>発動ノーツ数<input type="number" data-idx="${i}" data-field="activeNotes" min="0" step="1" placeholder="例: 25" /></label>
-        <label>効果（% / pt）<input type="number" data-idx="${i}" data-field="effect" min="0" step="1" placeholder="例: 30 / 300" /></label>
+        <label>効果（% / pt）<input type="number" data-idx="${i}" data-field="effect" min="0" step="any" placeholder="例: 30 / 300" /></label>
       </div>
     `;
     els.cardsContainer.appendChild(row);
