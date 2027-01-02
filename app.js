@@ -1,8 +1,11 @@
 const STORAGE_KEY_STATE = "nogifes_sim_state_v5";
 const STORAGE_KEY_PRESETS = "nogifes_sim_presets_v5";
+const STORAGE_KEY_CARD_MASTER = "nogifes_card_master_v5";
+const GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbxT1phwUlWfPvl6ALdR5HDtILq4JrSN6l3A9nFnHbPc6aOaZhF6OQlrhRV8_xskwPsj2Q/exec";
 const CARD_COUNT = 5;
 
 const EMPTY_CARD = {
+  cardId: "",
   gp: "",
   skillType: "none",
   requiredNotes: "",
@@ -34,7 +37,89 @@ const els = {
   savePreset: document.getElementById("save-preset"),
   resetBtn: document.getElementById("reset-btn"),
   presetList: document.getElementById("preset-list"),
+  // カードマスター登録・管理用（HTML側に存在する場合のみバインド）
+  masterForm: document.getElementById("master-card-form"),
+  masterId: document.getElementById("master-card-id"),
+  masterName: document.getElementById("master-card-name"),
+  masterGp: document.getElementById("master-card-gp"),
+  masterSkillType: document.getElementById("master-card-skill-type"),
+  masterRequiredNotes: document.getElementById("master-card-required-notes"),
+  masterActiveNotes: document.getElementById("master-card-active-notes"),
+  masterEffect: document.getElementById("master-card-effect"),
+  masterReset: document.getElementById("master-card-reset"),
+  masterSync: document.getElementById("master-card-sync"),
+  masterStatus: document.getElementById("master-card-status"),
+  masterList: document.getElementById("master-card-list"),
 };
+
+let cardMaster = [];
+let syncingAction = null; // "sync" | "save" | "delete" | null
+let busyCardId = "";
+
+function getMasterSubmitButton() {
+  return els.masterForm?.querySelector('button[type="submit"]') || null;
+}
+
+function setMasterStatus(message, state = "info") {
+  if (!els.masterStatus) return;
+  els.masterStatus.textContent = message;
+  els.masterStatus.dataset.state = state; // "info" | "busy" | "error"
+}
+
+function applyMasterBusyState() {
+  const isBusy = syncingAction !== null;
+  const submitBtn = getMasterSubmitButton();
+
+  if (els.masterForm) {
+    els.masterForm.setAttribute("aria-busy", String(isBusy));
+  }
+
+  if (els.masterSync) {
+    els.masterSync.disabled = isBusy;
+    els.masterSync.dataset.busy = String(syncingAction === "sync");
+    els.masterSync.textContent = syncingAction === "sync" ? "再同期中..." : "シート再同期";
+  }
+
+  if (submitBtn) {
+    submitBtn.disabled = isBusy;
+    submitBtn.dataset.busy = String(syncingAction === "save");
+    submitBtn.textContent = syncingAction === "save" ? "保存中..." : "シートに保存";
+  }
+
+  if (els.masterReset) {
+    els.masterReset.disabled = isBusy;
+  }
+
+  if (els.masterList) {
+    els.masterList.querySelectorAll("button").forEach((btn) => {
+      const isTargetDelete =
+        syncingAction === "delete" &&
+        btn.dataset.action === "delete" &&
+        btn.dataset.cardId === busyCardId;
+      btn.disabled = isBusy;
+      btn.dataset.busy = String(isTargetDelete);
+      if (btn.dataset.action === "delete") {
+        btn.textContent = isTargetDelete ? "削除中..." : "削除";
+      }
+    });
+  }
+}
+
+async function runMasterTask(action, { cardId = "", statusText, fn }) {
+  if (syncingAction) return null;
+  syncingAction = action;
+  busyCardId = cardId;
+  setMasterStatus(statusText, "busy");
+  applyMasterBusyState();
+
+  try {
+    return await fn();
+  } finally {
+    syncingAction = null;
+    busyCardId = "";
+    applyMasterBusyState();
+  }
+}
 
 function skillMeta(skillType) {
   if (skillType === "score_rate") return { label: "スコアUP（%）", badgeClass: "rate", short: "割合UP" };
@@ -52,6 +137,14 @@ function buildCardInputs() {
       <div class="card-head">
         <span class="card-title">カード ${i + 1}</span>
         <span class="skill-badge none" data-badge="${i}">なし</span>
+      </div>
+      <div class="card-master-pick">
+        <label>
+          登録カードから選択
+          <select data-idx="${i}" data-field="cardId">
+            <option value="">手入力 / 未選択</option>
+          </select>
+        </label>
       </div>
       <div class="card-fields">
         <label>GP<input type="number" data-idx="${i}" data-field="gp" min="0" step="100" placeholder="例: 18000" /></label>
@@ -72,6 +165,175 @@ function buildCardInputs() {
   }
 }
 
+function renderMasterSelects() {
+  const selects = els.cardsContainer.querySelectorAll('select[data-field="cardId"]');
+  selects.forEach((select) => {
+    const currentVal = select.value;
+    select.innerHTML = '<option value="">手入力 / 未選択</option>';
+    cardMaster.forEach((card) => {
+      const opt = document.createElement("option");
+      opt.value = card.id;
+      opt.textContent = `${card.name}（GP ${Number(card.gp || 0).toLocaleString("ja-JP")}）`;
+      select.appendChild(opt);
+    });
+    if (currentVal && cardMaster.some((c) => c.id === currentVal)) {
+      select.value = currentVal;
+    } else {
+      select.value = "";
+    }
+  });
+}
+
+function applyMasterCardToSlot(slotIndex, cardId) {
+  const found = cardMaster.find((c) => c.id === cardId);
+  if (!found) return;
+
+  const normalizeField = (val) => (val === 0 || val === "" || val == null ? "" : val);
+  const setVal = (field, val) => {
+    const el = els.cardsContainer.querySelector(`[data-idx="${slotIndex}"][data-field="${field}"]`);
+    if (el) el.value = val;
+  };
+
+  setVal("gp", normalizeField(found.gp));
+  setVal("skillType", found.skillType || "none");
+  setVal("requiredNotes", normalizeField(found.requiredNotes));
+  setVal("activeNotes", normalizeField(found.activeNotes));
+  setVal("effect", normalizeField(found.effect));
+  render();
+}
+
+function renderMasterList() {
+  if (!els.masterList) return;
+  els.masterList.innerHTML = "";
+  if (cardMaster.length === 0) {
+    els.masterList.innerHTML = '<li class="contrib-meta">登録されたカードはありません。</li>';
+    return;
+  }
+
+  cardMaster.forEach((card) => {
+    const meta = skillMeta(card.skillType);
+    const li = document.createElement("li");
+    li.className = "preset-item";
+
+    const info = document.createElement("span");
+    info.textContent = `${card.name}（GP ${Number(card.gp || 0).toLocaleString("ja-JP")} / ${meta.short}）`;
+
+    const actions = document.createElement("div");
+    actions.className = "preset-actions";
+
+    const editBtn = document.createElement("button");
+    editBtn.type = "button";
+    editBtn.className = "secondary";
+    editBtn.dataset.action = "edit";
+    editBtn.dataset.cardId = card.id;
+    editBtn.textContent = "編集";
+    editBtn.addEventListener("click", () => {
+      if (syncingAction || !els.masterForm) return;
+      if (els.masterId) els.masterId.value = card.id;
+      if (els.masterName) els.masterName.value = card.name;
+      if (els.masterGp) els.masterGp.value = card.gp ?? "";
+      if (els.masterSkillType) els.masterSkillType.value = card.skillType || "none";
+      if (els.masterRequiredNotes) els.masterRequiredNotes.value = card.requiredNotes ?? "";
+      if (els.masterActiveNotes) els.masterActiveNotes.value = card.activeNotes ?? "";
+      if (els.masterEffect) els.masterEffect.value = card.effect ?? "";
+      setMasterStatus(`「${card.name}」を編集中`, "info");
+    });
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "danger";
+    delBtn.dataset.action = "delete";
+    delBtn.dataset.cardId = card.id;
+    delBtn.textContent = "削除";
+    delBtn.addEventListener("click", async () => {
+      try {
+        await runMasterTask("delete", {
+          cardId: card.id,
+          statusText: `「${card.name}」をスプレッドシートから削除中...`,
+          fn: async () => {
+            await deleteCardMasterRequest(card.id);
+            await fetchCardMasterInternal();
+            setMasterStatus(`「${card.name}」を削除しました。`, "info");
+          },
+        });
+      } catch (err) {
+        setMasterStatus(`削除に失敗しました: ${err.message}`, "error");
+      }
+    });
+
+    actions.append(editBtn, delBtn);
+    li.append(info, actions);
+    els.masterList.appendChild(li);
+  });
+
+  applyMasterBusyState();
+}
+
+function loadCachedCardMaster() {
+  try {
+    const cached = JSON.parse(localStorage.getItem(STORAGE_KEY_CARD_MASTER) || "[]");
+    cardMaster = Array.isArray(cached) ? cached : [];
+  } catch {
+    cardMaster = [];
+  }
+  return cardMaster;
+}
+
+async function fetchCardMasterInternal() {
+  try {
+    const res = await fetch(GAS_WEB_APP_URL, { method: "GET" });
+    const data = await res.json();
+    if (!data.ok || !Array.isArray(data.cards)) {
+      throw new Error(data.error || "カード一覧の取得に失敗しました");
+    }
+    cardMaster = data.cards;
+    localStorage.setItem(STORAGE_KEY_CARD_MASTER, JSON.stringify(cardMaster));
+    renderMasterSelects();
+    renderMasterList();
+    return { ok: true, error: "" };
+  } catch (err) {
+    loadCachedCardMaster();
+    renderMasterSelects();
+    renderMasterList();
+    return { ok: false, error: err.message };
+  }
+}
+
+async function fetchCardMaster() {
+  const result = await runMasterTask("sync", {
+    statusText: "スプレッドシートと同期中...",
+    fn: fetchCardMasterInternal,
+  });
+  if (!result) return cardMaster;
+  if (result.ok) {
+    setMasterStatus(`スプレッドシート同期完了（${cardMaster.length}件）`, "info");
+  } else {
+    setMasterStatus(`オフライン/キャッシュ表示中: ${result.error}`, "error");
+  }
+  return cardMaster;
+}
+
+async function upsertCardMasterRequest(card) {
+  const res = await fetch(GAS_WEB_APP_URL, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({ action: "upsert", card }),
+  });
+  const data = await res.json();
+  if (!data.ok) throw new Error(data.error || "登録に失敗しました");
+  return data.card;
+}
+
+async function deleteCardMasterRequest(id) {
+  const res = await fetch(GAS_WEB_APP_URL, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({ action: "delete", id }),
+  });
+  const data = await res.json();
+  if (!data.ok) throw new Error(data.error || "削除に失敗しました");
+}
+
 function syncCardStyles(state) {
   state.cards.forEach((c, i) => {
     const row = els.cardsContainer.children[i];
@@ -88,12 +350,14 @@ function syncCardStyles(state) {
 function readState() {
   const cards = [];
   for (let i = 0; i < CARD_COUNT; i++) {
+    const cardId = els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="cardId"]`)?.value || "";
     const gpRaw = els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="gp"]`).value;
     const skillType = els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="skillType"]`).value;
     const reqRaw = els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="requiredNotes"]`).value;
     const actRaw = els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="activeNotes"]`).value;
     const effRaw = els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="effect"]`).value;
     cards.push({
+      cardId,
       gp: gpRaw === "" ? "" : Math.max(0, Number(gpRaw) || 0),
       skillType,
       requiredNotes: reqRaw === "" ? "" : Math.max(0, Number(reqRaw) || 0),
@@ -115,6 +379,11 @@ function writeState(state) {
   for (let i = 0; i < CARD_COUNT; i++) {
     const c = state.cards[i] || EMPTY_CARD;
     const normalizeField = (val) => (val === 0 || val === "" || val == null ? "" : val);
+    const cardIdSelect = els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="cardId"]`);
+    if (cardIdSelect) {
+      const nextId = c.cardId || "";
+      cardIdSelect.value = cardMaster.some((m) => m.id === nextId) ? nextId : "";
+    }
     els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="gp"]`).value = normalizeField(c.gp);
     els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="skillType"]`).value = c.skillType ?? "none";
     els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="requiredNotes"]`).value = normalizeField(c.requiredNotes);
@@ -321,7 +590,75 @@ function renderPresets() {
   });
 }
 
+function bindMasterEvents() {
+  if (els.masterForm) {
+    els.masterForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (syncingAction) return;
+
+      const name = String(els.masterName?.value || "").trim();
+      if (!name) {
+        setMasterStatus("カード名を入力してください。", "error");
+        return;
+      }
+
+      const card = {
+        id: String(els.masterId?.value || "").trim(),
+        name,
+        gp: Math.max(0, Number(els.masterGp?.value) || 0),
+        skillType: els.masterSkillType?.value || "none",
+        requiredNotes: Math.max(0, Number(els.masterRequiredNotes?.value) || 0),
+        activeNotes: Math.max(0, Number(els.masterActiveNotes?.value) || 0),
+        effect: Math.max(0, Number(els.masterEffect?.value) || 0),
+      };
+
+      try {
+        await runMasterTask("save", {
+          statusText: "スプレッドシートへ保存中...",
+          fn: async () => {
+            await upsertCardMasterRequest(card);
+            await fetchCardMasterInternal();
+            if (els.masterId) els.masterId.value = "";
+            els.masterForm.reset();
+            setMasterStatus(`「${name}」を登録しました。`, "info");
+          },
+        });
+      } catch (err) {
+        setMasterStatus(`登録に失敗しました: ${err.message}`, "error");
+      }
+    });
+  }
+
+  if (els.masterReset) {
+    els.masterReset.addEventListener("click", () => {
+      if (syncingAction) return;
+      if (els.masterId) els.masterId.value = "";
+      els.masterForm?.reset();
+      setMasterStatus("入力をクリアしました。", "info");
+    });
+  }
+
+  if (els.masterSync) {
+    els.masterSync.addEventListener("click", async () => {
+      await fetchCardMaster();
+    });
+  }
+}
+
 buildCardInputs();
+bindMasterEvents();
+
+els.cardsContainer.addEventListener("change", (e) => {
+  const target = e.target;
+  if (!(target instanceof HTMLSelectElement)) return;
+  if (target.dataset.field === "cardId") {
+    const slotIndex = Number(target.dataset.idx);
+    if (target.value) {
+      applyMasterCardToSlot(slotIndex, target.value);
+    }
+  }
+});
+
 els.form.addEventListener("input", render);
 els.form.addEventListener("change", render);
 
@@ -339,6 +676,10 @@ els.resetBtn.addEventListener("click", () => {
   render();
 });
 
+loadCachedCardMaster();
+renderMasterSelects();
+renderMasterList();
+
 try {
   const saved = JSON.parse(localStorage.getItem(STORAGE_KEY_STATE) || "null");
   writeState({
@@ -352,3 +693,4 @@ try {
 
 render();
 renderPresets();
+fetchCardMaster();
