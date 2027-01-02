@@ -1,7 +1,7 @@
 const STORAGE_KEY_STATE = "nogifes_sim_state_v5";
 const STORAGE_KEY_PRESETS = "nogifes_sim_presets_v5";
 const STORAGE_KEY_CARD_MASTER = "nogifes_card_master_v5";
-const GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbxT1phwUlWfPvl6ALdR5HDtILq4JrSN6l3A9nFnHbPc6aOaZhF6OQlrhRV8_xskwPsj2Q/exec";
+const GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbz0YP_8lUW7qNRzp_3tM-QGl4kl5qC5etK4wK5dX9IrrZAvc2jBkzLIyDldKQNwIZpmGw/exec";
 const CARD_COUNT = 5;
 
 const EMPTY_CARD = {
