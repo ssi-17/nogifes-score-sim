@@ -7,141 +7,139 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <main class="container">
-    <header class="page-header">
+  <main class="app">
+    <header class="app-header">
       <h1>乃木フェス スコア計算シミュレーター</h1>
-      <p class="subtitle">5枚デッキ・リーダースキル（各カード切り上げ）・ノーツ区間判定・GAS連携</p>
+      <p class="subtitle">5枚編成・GP・スキル発動区間から推定スコアとカード別寄与度を算出します。</p>
     </header>
 
-    <div class="grid">
-      <section class="panel" aria-labelledby="calc-heading">
-        <h2 id="calc-heading">デッキ・楽曲設定</h2>
-
-        <form id="calc-form" novalidate>
-          <div class="common-fields">
+    <div class="layout">
+      <section class="panel form-panel">
+        <form id="calc-form">
+          <div class="song-settings">
             <label>
-              総ノーツ数
-              <input type="number" id="notes" min="1" max="10000" step="1" value="750" required />
+              楽曲ノーツ数
+              <input type="number" id="notes" min="1" max="10000" step="1" value="750" />
             </label>
             <label>
-              リーダースキル GP補正（%）
-              <input type="number" id="leaderGpBoost" min="0" step="1" placeholder="例: 31" />
+              センターGP補正（%）
+              <input type="number" id="leaderGpBoost" min="0" step="1" placeholder="例: 100" />
             </label>
           </div>
 
-          <div id="cards-container" class="cards-container"></div>
+          <div id="cards-container" class="cards-grid"></div>
 
-          <div class="form-actions">
-            <button type="button" id="save-preset" class="primary">編成を保存</button>
-            <button type="button" id="reset-btn" class="secondary">初期値に戻す</button>
+          <div class="actions">
+            <button type="button" id="save-preset" class="secondary">編成を保存</button>
+            <button type="button" id="reset-btn" class="danger">リセット</button>
           </div>
         </form>
+
+        <section class="master-panel" aria-label="カードマスター管理">
+          <div class="master-header">
+            <h2>カードマスター（スプレッドシート連携）</h2>
+            <button type="button" id="master-card-sync" class="secondary">シート再同期</button>
+          </div>
+          <p id="master-card-status" class="master-status" data-state="info">待機中</p>
+
+          <form id="master-card-form" class="master-form">
+            <input type="hidden" id="master-card-id" />
+            <div class="master-fields">
+              <label>
+                カード名
+                <input type="text" id="master-card-name" placeholder="例: [UR] メンバー名" required />
+              </label>
+              <label>
+                属性
+                <select id="master-card-attribute">
+                  <option value="">未選択</option>
+                  <option value="sun">太陽</option>
+                  <option value="star">星</option>
+                  <option value="moon">月</option>
+                </select>
+              </label>
+              <label>
+                タイプ
+                <select id="master-card-type">
+                  <option value="">未選択</option>
+                  <option value="rhythm">リズム</option>
+                  <option value="melody">メロディ</option>
+                  <option value="harmony">ハーモニー</option>
+                  <option value="groove">グルーヴ</option>
+                  <option value="beat">ビート</option>
+                </select>
+              </label>
+              <label>
+                GP
+                <input type="number" id="master-card-gp" min="0" step="100" placeholder="例: 18000" />
+              </label>
+              <label>
+                スキル種別
+                <select id="master-card-skill-type">
+                  <option value="none">なし</option>
+                  <option value="score_rate">スコアUP（%）</option>
+                  <option value="combo_fixed">コンボ補正（pt）</option>
+                </select>
+              </label>
+              <label>
+                必要ノーツ数
+                <input type="number" id="master-card-required-notes" min="0" step="1" placeholder="例: 50" />
+              </label>
+              <label>
+                発動ノーツ数
+                <input type="number" id="master-card-active-notes" min="0" step="1" placeholder="例: 25" />
+              </label>
+              <label>
+                効果（% / pt）
+                <input type="number" id="master-card-effect" min="0" step="1" placeholder="例: 30 / 300" />
+              </label>
+            </div>
+            <div class="actions">
+              <button type="submit">シートに保存</button>
+              <button type="button" id="master-card-reset" class="secondary">入力クリア</button>
+            </div>
+          </form>
+
+          <ul id="master-card-list" class="preset-list"></ul>
+        </section>
       </section>
 
-      <aside class="side-column">
-        <section class="panel" aria-labelledby="result-heading">
-          <h2 id="result-heading">計算結果</h2>
-
-          <div class="summary-grid">
-            <div class="stat">
-              <span class="stat-label">補正後 総GP</span>
-              <strong id="total-gp" class="stat-value">0</strong>
-            </div>
-            <div class="stat">
-              <span class="stat-label">スキル発動ノーツ</span>
-              <strong id="total-active-notes" class="stat-value">0</strong>
-            </div>
-            <div class="stat stat-highlight">
-              <span class="stat-label">推定スコア</span>
-              <strong id="total-score" class="stat-value">0</strong>
-            </div>
+      <aside class="panel result-panel">
+        <div class="summary-grid">
+          <div class="metric">
+            <span class="metric-label">総GP</span>
+            <strong id="total-gp" class="metric-value">0</strong>
           </div>
-
-          <div class="breakdown-bar" aria-hidden="true">
-            <div id="bar-base" class="bar-seg bar-base"></div>
-            <div id="bar-combo" class="bar-seg bar-combo"></div>
-            <div id="bar-skill" class="bar-seg bar-skill"></div>
+          <div class="metric">
+            <span class="metric-label">発動ノーツ数</span>
+            <strong id="total-active-notes" class="metric-value">0</strong>
           </div>
+          <div class="metric highlight">
+            <span class="metric-label">推定スコア</span>
+            <strong id="total-score" class="metric-value">0</strong>
+          </div>
+        </div>
 
-          <dl class="breakdown-list">
-            <div>
-              <dt>基礎ノーツスコア</dt>
-              <dd id="base-score">0</dd>
-            </div>
-            <div>
-              <dt>コンボ補正スコア</dt>
-              <dd id="combo-score">0</dd>
-            </div>
-            <div>
-              <dt>スコアUP加算</dt>
-              <dd id="skill-score">0</dd>
-            </div>
-          </dl>
+        <div class="breakdown-bar" aria-label="スコア内訳バー">
+          <div id="bar-base" class="bar-seg base"></div>
+          <div id="bar-combo" class="bar-seg combo"></div>
+          <div id="bar-skill" class="bar-seg skill"></div>
+        </div>
 
-          <h3>カード別 貢献度</h3>
-          <ul id="card-contributions" class="contrib-list"></ul>
-        </section>
+        <dl class="breakdown-list">
+          <div><dt>基礎スコア</dt><dd id="base-score">0</dd></div>
+          <div><dt>コンボ補正</dt><dd id="combo-score">0</dd></div>
+          <div><dt>スキル加算</dt><dd id="skill-score">0</dd></div>
+        </dl>
 
-        <section class="panel" aria-labelledby="preset-heading">
-          <h2 id="preset-heading">保存済み編成（最大15件）</h2>
-          <ul id="preset-list" class="preset-list"></ul>
-        </section>
+        <h3>カード別スコア寄与</h3>
+        <ul id="card-contributions" class="contrib-list"></ul>
+
+        <h3>保存済み編成</h3>
+        <ul id="preset-list" class="preset-list"></ul>
       </aside>
     </div>
-
-    <section class="panel master-panel" aria-labelledby="master-heading">
-      <div class="panel-head">
-        <h2 id="master-heading">カードマスター登録・管理（スプレッドシート連携）</h2>
-        <button type="button" id="master-card-sync" class="secondary">シート再同期</button>
-      </div>
-
-      <p id="master-card-status" class="status-text" data-state="info" role="status">待機中</p>
-
-      <form id="master-card-form" class="master-form" novalidate>
-        <input type="hidden" id="master-card-id" value="" />
-
-        <div class="master-fields">
-          <label>
-            カード名
-            <input type="text" id="master-card-name" placeholder="例: 〇〇 UR（センター）" required />
-          </label>
-          <label>
-            GP
-            <input type="number" id="master-card-gp" min="0" step="100" placeholder="例: 12070" />
-          </label>
-          <label>
-            スキル種別
-            <select id="master-card-skill-type">
-              <option value="none">なし</option>
-              <option value="score_rate">スコアUP（%）</option>
-              <option value="combo_fixed">コンボ補正（pt）</option>
-            </select>
-          </label>
-          <label>
-            必要ノーツ数
-            <input type="number" id="master-card-required-notes" min="0" step="1" placeholder="例: 50" />
-          </label>
-          <label>
-            発動ノーツ数
-            <input type="number" id="master-card-active-notes" min="0" step="1" placeholder="例: 25" />
-          </label>
-          <label>
-            効果（% / pt）
-            <input type="number" id="master-card-effect" min="0" step="1" placeholder="例: 30 / 300" />
-          </label>
-        </div>
-
-        <div class="form-actions">
-          <button type="submit" class="primary">シートに保存</button>
-          <button type="button" id="master-card-reset" class="secondary">入力クリア</button>
-        </div>
-      </form>
-
-      <h3>登録済みカード一覧</h3>
-      <ul id="master-card-list" class="preset-list"></ul>
-    </section>
   </main>
-
-  <script src="app.js" defer></script>
+  <script src="app.js"></script>
 </body>
 </html>

@@ -6,6 +6,8 @@ const CARD_COUNT = 5;
 
 const EMPTY_CARD = {
   cardId: "",
+  attribute: "",
+  type: "",
   gp: "",
   skillType: "none",
   requiredNotes: "",
@@ -41,6 +43,8 @@ const els = {
   masterForm: document.getElementById("master-card-form"),
   masterId: document.getElementById("master-card-id"),
   masterName: document.getElementById("master-card-name"),
+  masterAttribute: document.getElementById("master-card-attribute"),
+  masterType: document.getElementById("master-card-type"),
   masterGp: document.getElementById("master-card-gp"),
   masterSkillType: document.getElementById("master-card-skill-type"),
   masterRequiredNotes: document.getElementById("master-card-required-notes"),
@@ -121,6 +125,22 @@ async function runMasterTask(action, { cardId = "", statusText, fn }) {
   }
 }
 
+function attributeLabel(attribute) {
+  if (attribute === "sun") return "太陽";
+  if (attribute === "star") return "星";
+  if (attribute === "moon") return "月";
+  return "-";
+}
+
+function typeLabel(type) {
+  if (type === "rhythm") return "リズム";
+  if (type === "melody") return "メロディ";
+  if (type === "harmony") return "ハーモニー";
+  if (type === "groove") return "グルーヴ";
+  if (type === "beat") return "ビート";
+  return "-";
+}
+
 function skillMeta(skillType) {
   if (skillType === "score_rate") return { label: "スコアUP（%）", badgeClass: "rate", short: "割合UP" };
   if (skillType === "combo_fixed") return { label: "コンボ補正（pt）", badgeClass: "combo", short: "固定補正" };
@@ -147,6 +167,26 @@ function buildCardInputs() {
         </label>
       </div>
       <div class="card-fields">
+        <label>
+          属性
+          <select data-idx="${i}" data-field="attribute">
+            <option value="">未選択</option>
+            <option value="sun">太陽</option>
+            <option value="star">星</option>
+            <option value="moon">月</option>
+          </select>
+        </label>
+        <label>
+          タイプ
+          <select data-idx="${i}" data-field="type">
+            <option value="">未選択</option>
+            <option value="rhythm">リズム</option>
+            <option value="melody">メロディ</option>
+            <option value="harmony">ハーモニー</option>
+            <option value="groove">グルーヴ</option>
+            <option value="beat">ビート</option>
+          </select>
+        </label>
         <label>GP<input type="number" data-idx="${i}" data-field="gp" min="0" step="100" placeholder="例: 18000" /></label>
         <label>
           スキル種別
@@ -173,7 +213,9 @@ function renderMasterSelects() {
     cardMaster.forEach((card) => {
       const opt = document.createElement("option");
       opt.value = card.id;
-      opt.textContent = `${card.name}（GP ${Number(card.gp || 0).toLocaleString("ja-JP")}）`;
+      const attrText = attributeLabel(card.attribute);
+      const typeText = typeLabel(card.type);
+      opt.textContent = `${card.name}（${attrText}/${typeText}・GP ${Number(card.gp || 0).toLocaleString("ja-JP")}）`;
       select.appendChild(opt);
     });
     if (currentVal && cardMaster.some((c) => c.id === currentVal)) {
@@ -194,6 +236,8 @@ function applyMasterCardToSlot(slotIndex, cardId) {
     if (el) el.value = val;
   };
 
+  setVal("attribute", found.attribute || "");
+  setVal("type", found.type || "");
   setVal("gp", normalizeField(found.gp));
   setVal("skillType", found.skillType || "none");
   setVal("requiredNotes", normalizeField(found.requiredNotes));
@@ -216,7 +260,7 @@ function renderMasterList() {
     li.className = "preset-item";
 
     const info = document.createElement("span");
-    info.textContent = `${card.name}（GP ${Number(card.gp || 0).toLocaleString("ja-JP")} / ${meta.short}）`;
+    info.textContent = `${card.name}（${attributeLabel(card.attribute)} / ${typeLabel(card.type)} / GP ${Number(card.gp || 0).toLocaleString("ja-JP")} / ${meta.short}）`;
 
     const actions = document.createElement("div");
     actions.className = "preset-actions";
@@ -231,6 +275,8 @@ function renderMasterList() {
       if (syncingAction || !els.masterForm) return;
       if (els.masterId) els.masterId.value = card.id;
       if (els.masterName) els.masterName.value = card.name;
+      if (els.masterAttribute) els.masterAttribute.value = card.attribute || "";
+      if (els.masterType) els.masterType.value = card.type || "";
       if (els.masterGp) els.masterGp.value = card.gp ?? "";
       if (els.masterSkillType) els.masterSkillType.value = card.skillType || "none";
       if (els.masterRequiredNotes) els.masterRequiredNotes.value = card.requiredNotes ?? "";
@@ -246,6 +292,10 @@ function renderMasterList() {
     delBtn.dataset.cardId = card.id;
     delBtn.textContent = "削除";
     delBtn.addEventListener("click", async () => {
+      if (syncingAction) return;
+      const ok = window.confirm(`「${card.name}」をスプレッドシートから削除しますか？`);
+      if (!ok) return;
+
       try {
         await runMasterTask("delete", {
           cardId: card.id,
@@ -281,7 +331,7 @@ function loadCachedCardMaster() {
 
 async function fetchCardMasterInternal() {
   try {
-    const res = await fetch(GAS_WEB_APP_URL, { method: "GET" });
+    const res = await fetch(GAS_WEB_APP_URL, { method: "GET", cache: "no-store" });
     const data = await res.json();
     if (!data.ok || !Array.isArray(data.cards)) {
       throw new Error(data.error || "カード一覧の取得に失敗しました");
@@ -351,6 +401,8 @@ function readState() {
   const cards = [];
   for (let i = 0; i < CARD_COUNT; i++) {
     const cardId = els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="cardId"]`)?.value || "";
+    const attribute = els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="attribute"]`)?.value || "";
+    const type = els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="type"]`)?.value || "";
     const gpRaw = els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="gp"]`).value;
     const skillType = els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="skillType"]`).value;
     const reqRaw = els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="requiredNotes"]`).value;
@@ -358,6 +410,8 @@ function readState() {
     const effRaw = els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="effect"]`).value;
     cards.push({
       cardId,
+      attribute,
+      type,
       gp: gpRaw === "" ? "" : Math.max(0, Number(gpRaw) || 0),
       skillType,
       requiredNotes: reqRaw === "" ? "" : Math.max(0, Number(reqRaw) || 0),
@@ -384,6 +438,10 @@ function writeState(state) {
       const nextId = c.cardId || "";
       cardIdSelect.value = cardMaster.some((m) => m.id === nextId) ? nextId : "";
     }
+    const attrSelect = els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="attribute"]`);
+    if (attrSelect) attrSelect.value = c.attribute ?? "";
+    const typeSelect = els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="type"]`);
+    if (typeSelect) typeSelect.value = c.type ?? "";
     els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="gp"]`).value = normalizeField(c.gp);
     els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="skillType"]`).value = c.skillType ?? "none";
     els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="requiredNotes"]`).value = normalizeField(c.requiredNotes);
@@ -605,6 +663,8 @@ function bindMasterEvents() {
       const card = {
         id: String(els.masterId?.value || "").trim(),
         name,
+        attribute: els.masterAttribute?.value || "",
+        type: els.masterType?.value || "",
         gp: Math.max(0, Number(els.masterGp?.value) || 0),
         skillType: els.masterSkillType?.value || "none",
         requiredNotes: Math.max(0, Number(els.masterRequiredNotes?.value) || 0),
