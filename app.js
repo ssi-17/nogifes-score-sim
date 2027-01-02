@@ -32,6 +32,7 @@ const DEFAULTS = {
 };
 
 const SKILL_SIZE_RANK = {
+  XS: 0,
   S: 1,
   M: 2,
   L: 3,
@@ -309,9 +310,9 @@ function normalizeSkillRecord(raw) {
 function normalizeSizeToken(rawToken) {
   const half = String(rawToken || "")
     .trim()
-    .replace(/[ＳＭＬＸＬ]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
+    .replace(/[ＳＭＬＸ]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
     .toUpperCase();
-  if (half === "XL" || half === "L" || half === "M" || half === "S") {
+  if (half === "XL" || half === "L" || half === "M" || half === "S" || half === "XS") {
     return half;
   }
   return "";
@@ -320,7 +321,7 @@ function normalizeSizeToken(rawToken) {
 function parseSkillSortKey(skill) {
   const rawName = String(skill?.name || "").trim();
   const match = rawName.match(
-    /^(.*?)(?:[\s\-_]*[（(]\s*(XL|L|M|S|ＸＬ|Ｌ|Ｍ|Ｓ)\s*[）)]|[\s\-_]+(XL|L|M|S|ＸＬ|Ｌ|Ｍ|Ｓ)|(XL|L|M|S|ＸＬ|Ｌ|Ｍ|Ｓ))$/i
+    /^(.*?)(?:[\s\-_]*[（(]\s*(XL|XS|L|M|S|ＸＬ|ＸＳ|Ｌ|Ｍ|Ｓ)\s*[）)]|[\s\-_]+(XL|XS|L|M|S|ＸＬ|ＸＳ|Ｌ|Ｍ|Ｓ)|(XL|XS|L|M|S|ＸＬ|ＸＳ|Ｌ|Ｍ|Ｓ))$/i
   );
 
   let baseName = rawName;
