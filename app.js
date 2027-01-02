@@ -1,18 +1,27 @@
-const STORAGE_KEY_STATE = "nogifes_sim_state_v5";
-const STORAGE_KEY_PRESETS = "nogifes_sim_presets_v5";
-const STORAGE_KEY_CARD_MASTER = "nogifes_card_master_v5";
+const STORAGE_KEY_STATE = "nogifes_sim_state_v9";
+const STORAGE_KEY_PRESETS = "nogifes_sim_presets_v9";
+const STORAGE_KEY_CARD_MASTER = "nogifes_card_master_v9";
+const STORAGE_KEY_SKILL_MASTER = "nogifes_skill_master_v9";
 const GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbz0YP_8lUW7qNRzp_3tM-QGl4kl5qC5etK4wK5dX9IrrZAvc2jBkzLIyDldKQNwIZpmGw/exec";
 const CARD_COUNT = 5;
+
+const EMPTY_SKILL = {
+  id: "",
+  name: "スキルなし",
+  requiredNotes: 0,
+  activeNotes: 0,
+  scoreRate: 0,
+  comboBonus: 0,
+  comboThreshold: 0,
+  splitDirection: 0,
+};
 
 const EMPTY_CARD = {
   cardId: "",
   attribute: "",
   type: "",
   gp: "",
-  skillType: "none",
-  requiredNotes: "",
-  activeNotes: "",
-  effect: "",
+  skillId: "",
 };
 
 const DEFAULTS = {
@@ -39,44 +48,65 @@ const els = {
   savePreset: document.getElementById("save-preset"),
   resetBtn: document.getElementById("reset-btn"),
   presetList: document.getElementById("preset-list"),
-  // カードマスター登録・管理用（HTML側に存在する場合のみバインド）
+  // スキルマスタ（7項目）
+  skillForm: document.getElementById("skill-master-form"),
+  skillId: document.getElementById("skill-master-id"),
+  skillName: document.getElementById("skill-master-name"),
+  skillRequiredNotes: document.getElementById("skill-master-required-notes"),
+  skillActiveNotes: document.getElementById("skill-master-active-notes"),
+  skillScoreRate: document.getElementById("skill-master-score-rate"),
+  skillComboBonus: document.getElementById("skill-master-combo-bonus"),
+  skillComboThreshold: document.getElementById("skill-master-combo-threshold"),
+  skillSplitDirection: document.getElementById("skill-master-split-direction"),
+  skillReset: document.getElementById("skill-master-reset"),
+  skillStatus: document.getElementById("skill-master-status"),
+  skillList: document.getElementById("skill-master-list"),
+  // カードマスタ
   masterForm: document.getElementById("master-card-form"),
   masterId: document.getElementById("master-card-id"),
   masterName: document.getElementById("master-card-name"),
   masterAttribute: document.getElementById("master-card-attribute"),
   masterType: document.getElementById("master-card-type"),
   masterGp: document.getElementById("master-card-gp"),
-  masterSkillType: document.getElementById("master-card-skill-type"),
-  masterRequiredNotes: document.getElementById("master-card-required-notes"),
-  masterActiveNotes: document.getElementById("master-card-active-notes"),
-  masterEffect: document.getElementById("master-card-effect"),
+  masterSkillId: document.getElementById("master-card-skill-id"),
   masterReset: document.getElementById("master-card-reset"),
   masterSync: document.getElementById("master-card-sync"),
   masterStatus: document.getElementById("master-card-status"),
   masterList: document.getElementById("master-card-list"),
 };
 
+let skillMaster = [];
 let cardMaster = [];
-let syncingAction = null; // "sync" | "save" | "delete" | null
-let busyCardId = "";
+let syncingAction = null; // "sync" | "save" | "delete" | "skill-save" | "skill-delete" | null
+let busyTargetId = "";
 
-function getMasterSubmitButton() {
-  return els.masterForm?.querySelector('button[type="submit"]') || null;
+function setSkillStatus(message, state = "info") {
+  if (!els.skillStatus) return;
+  els.skillStatus.textContent = message;
+  els.skillStatus.dataset.state = state;
 }
 
 function setMasterStatus(message, state = "info") {
   if (!els.masterStatus) return;
   els.masterStatus.textContent = message;
-  els.masterStatus.dataset.state = state; // "info" | "busy" | "error"
+  els.masterStatus.dataset.state = state;
 }
 
-function applyMasterBusyState() {
-  const isBusy = syncingAction !== null;
-  const submitBtn = getMasterSubmitButton();
+function getMasterSubmitButton() {
+  return els.masterForm?.querySelector('button[type="submit"]') || null;
+}
 
-  if (els.masterForm) {
-    els.masterForm.setAttribute("aria-busy", String(isBusy));
-  }
+function getSkillSubmitButton() {
+  return els.skillForm?.querySelector('button[type="submit"]') || null;
+}
+
+function applyBusyState() {
+  const isBusy = syncingAction !== null;
+  const cardSubmitBtn = getMasterSubmitButton();
+  const skillSubmitBtn = getSkillSubmitButton();
+
+  if (els.masterForm) els.masterForm.setAttribute("aria-busy", String(isBusy));
+  if (els.skillForm) els.skillForm.setAttribute("aria-busy", String(isBusy));
 
   if (els.masterSync) {
     els.masterSync.disabled = isBusy;
@@ -84,22 +114,26 @@ function applyMasterBusyState() {
     els.masterSync.textContent = syncingAction === "sync" ? "再同期中..." : "シート再同期";
   }
 
-  if (submitBtn) {
-    submitBtn.disabled = isBusy;
-    submitBtn.dataset.busy = String(syncingAction === "save");
-    submitBtn.textContent = syncingAction === "save" ? "保存中..." : "シートに保存";
+  if (cardSubmitBtn) {
+    cardSubmitBtn.disabled = isBusy;
+    cardSubmitBtn.dataset.busy = String(syncingAction === "save");
+    cardSubmitBtn.textContent = syncingAction === "save" ? "保存中..." : "シートに保存";
   }
+  if (els.masterReset) els.masterReset.disabled = isBusy;
 
-  if (els.masterReset) {
-    els.masterReset.disabled = isBusy;
+  if (skillSubmitBtn) {
+    skillSubmitBtn.disabled = isBusy;
+    skillSubmitBtn.dataset.busy = String(syncingAction === "skill-save");
+    skillSubmitBtn.textContent = syncingAction === "skill-save" ? "保存中..." : "スキルを保存";
   }
+  if (els.skillReset) els.skillReset.disabled = isBusy;
 
   if (els.masterList) {
     els.masterList.querySelectorAll("button").forEach((btn) => {
       const isTargetDelete =
         syncingAction === "delete" &&
         btn.dataset.action === "delete" &&
-        btn.dataset.cardId === busyCardId;
+        btn.dataset.cardId === busyTargetId;
       btn.disabled = isBusy;
       btn.dataset.busy = String(isTargetDelete);
       if (btn.dataset.action === "delete") {
@@ -107,21 +141,35 @@ function applyMasterBusyState() {
       }
     });
   }
+
+  if (els.skillList) {
+    els.skillList.querySelectorAll("button").forEach((btn) => {
+      const isTargetDelete =
+        syncingAction === "skill-delete" &&
+        btn.dataset.action === "skill-delete" &&
+        btn.dataset.skillId === busyTargetId;
+      btn.disabled = isBusy;
+      btn.dataset.busy = String(isTargetDelete);
+      if (btn.dataset.action === "skill-delete") {
+        btn.textContent = isTargetDelete ? "削除中..." : "削除";
+      }
+    });
+  }
 }
 
-async function runMasterTask(action, { cardId = "", statusText, fn }) {
+async function runSyncTask(action, { targetId = "", statusTarget = "card", statusText, fn }) {
   if (syncingAction) return null;
   syncingAction = action;
-  busyCardId = cardId;
-  setMasterStatus(statusText, "busy");
-  applyMasterBusyState();
-
+  busyTargetId = targetId;
+  if (statusTarget === "skill") setSkillStatus(statusText, "busy");
+  else setMasterStatus(statusText, "busy");
+  applyBusyState();
   try {
     return await fn();
   } finally {
     syncingAction = null;
-    busyCardId = "";
-    applyMasterBusyState();
+    busyTargetId = "";
+    applyBusyState();
   }
 }
 
@@ -141,10 +189,157 @@ function typeLabel(type) {
   return "-";
 }
 
-function skillMeta(skillType) {
-  if (skillType === "score_rate") return { label: "スコアUP（%）", badgeClass: "rate", short: "割合UP" };
-  if (skillType === "combo_fixed") return { label: "コンボ補正（pt）", badgeClass: "combo", short: "固定補正" };
-  return { label: "なし", badgeClass: "none", short: "なし" };
+function normalizeSkillRecord(raw) {
+  const dir = Number(raw?.splitDirection);
+  return {
+    id: String(raw?.id || "").trim(),
+    name: String(raw?.name || "").trim(),
+    requiredNotes: Math.max(0, Number(raw?.requiredNotes) || 0),
+    activeNotes: Math.max(0, Number(raw?.activeNotes) || 0),
+    scoreRate: Math.max(0, Number(raw?.scoreRate) || 0),
+    comboBonus: Math.max(0, Number(raw?.comboBonus) || 0),
+    comboThreshold: Math.max(0, Number(raw?.comboThreshold) || 0),
+    splitDirection: dir === 1 || dir === 2 ? dir : 0,
+  };
+}
+
+function skillSummaryMeta(skill) {
+  const rate = Number(skill?.scoreRate) || 0;
+  const combo = Number(skill?.comboBonus) || 0;
+  const threshold = Number(skill?.comboThreshold) || 0;
+  const dir = Number(skill?.splitDirection) || 0;
+
+  if (threshold > 0 && dir === 1) return { badgeClass: "split", short: `分岐1(${threshold}c)` };
+  if (threshold > 0 && dir === 2) return { badgeClass: "split", short: `分岐2(${threshold}c)` };
+  if (rate > 0 && combo === 0) return { badgeClass: "rate", short: `UP ${rate}%` };
+  if (combo > 0 && rate === 0) return { badgeClass: "combo", short: `補正 ${combo}pt` };
+  if (rate > 0 || combo > 0) return { badgeClass: "rate", short: `UP ${rate}% / ${combo}pt` };
+  return { badgeClass: "none", short: "なし" };
+}
+
+function findSkillById(skillId) {
+  if (!skillId) return EMPTY_SKILL;
+  return skillMaster.find((s) => s.id === skillId) || EMPTY_SKILL;
+}
+
+function loadCachedSkillMaster() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY_SKILL_MASTER) || "[]");
+    skillMaster = Array.isArray(parsed)
+      ? parsed.map(normalizeSkillRecord).filter((s) => s.id && s.name)
+      : [];
+  } catch {
+    skillMaster = [];
+  }
+  return skillMaster;
+}
+
+function saveSkillMaster() {
+  localStorage.setItem(STORAGE_KEY_SKILL_MASTER, JSON.stringify(skillMaster));
+}
+
+function renderSkillSelects() {
+  if (els.masterSkillId) {
+    const prev = els.masterSkillId.value;
+    els.masterSkillId.innerHTML = '<option value="">スキルなし</option>';
+    skillMaster.forEach((s) => {
+      const opt = document.createElement("option");
+      opt.value = s.id;
+      opt.textContent = `${s.name}（${skillSummaryMeta(s).short}）`;
+      els.masterSkillId.appendChild(opt);
+    });
+    els.masterSkillId.value = skillMaster.some((s) => s.id === prev) ? prev : "";
+  }
+
+  const slotSelects = els.cardsContainer.querySelectorAll('select[data-field="skillId"]');
+  slotSelects.forEach((select) => {
+    const prev = select.value;
+    select.innerHTML = '<option value="">スキルなし</option>';
+    skillMaster.forEach((s) => {
+      const opt = document.createElement("option");
+      opt.value = s.id;
+      opt.textContent = `${s.name}（${skillSummaryMeta(s).short}）`;
+      select.appendChild(opt);
+    });
+    select.value = skillMaster.some((s) => s.id === prev) ? prev : "";
+  });
+}
+
+function renderSkillList() {
+  if (!els.skillList) return;
+  els.skillList.innerHTML = "";
+  if (skillMaster.length === 0) {
+    els.skillList.innerHTML = '<li class="contrib-meta">登録されたスキルはありません。</li>';
+    return;
+  }
+
+  skillMaster.forEach((skill) => {
+    const li = document.createElement("li");
+    li.className = "preset-item";
+
+    const dirLabel =
+      Number(skill.splitDirection) === 1
+        ? "UP→pt"
+        : Number(skill.splitDirection) === 2
+          ? "pt→UP"
+          : "分岐なし";
+
+    const info = document.createElement("span");
+    info.textContent =
+      `${skill.name}（${skill.requiredNotes}/${skill.activeNotes}・UP ${skill.scoreRate}%・pt ${skill.comboBonus}・分岐 ${skill.comboThreshold}c / ${dirLabel}）`;
+
+    const actions = document.createElement("div");
+    actions.className = "preset-actions";
+
+    const editBtn = document.createElement("button");
+    editBtn.type = "button";
+    editBtn.className = "secondary";
+    editBtn.textContent = "編集";
+    editBtn.addEventListener("click", () => {
+      if (syncingAction || !els.skillForm) return;
+      if (els.skillId) els.skillId.value = skill.id;
+      if (els.skillName) els.skillName.value = skill.name;
+      if (els.skillRequiredNotes) els.skillRequiredNotes.value = skill.requiredNotes ?? "";
+      if (els.skillActiveNotes) els.skillActiveNotes.value = skill.activeNotes ?? "";
+      if (els.skillScoreRate) els.skillScoreRate.value = skill.scoreRate ?? "";
+      if (els.skillComboBonus) els.skillComboBonus.value = skill.comboBonus ?? "";
+      if (els.skillComboThreshold) els.skillComboThreshold.value = skill.comboThreshold ?? "";
+      if (els.skillSplitDirection) els.skillSplitDirection.value = String(skill.splitDirection ?? 0);
+      setSkillStatus(`「${skill.name}」を編集中`, "info");
+    });
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "danger";
+    delBtn.dataset.action = "skill-delete";
+    delBtn.dataset.skillId = skill.id;
+    delBtn.textContent = "削除";
+    delBtn.addEventListener("click", async () => {
+      if (syncingAction) return;
+      if (!window.confirm(`スキル「${skill.name}」をスプレッドシートから削除しますか？`)) return;
+      try {
+        await runSyncTask("skill-delete", {
+          targetId: skill.id,
+          statusTarget: "skill",
+          statusText: `スキル「${skill.name}」をシートから削除中...`,
+          fn: async () => {
+            await deleteSkillMasterRequest(skill.id);
+            await fetchAllMastersInternal();
+            render();
+            setSkillStatus(`スキル「${skill.name}」を削除しました。`, "info");
+          },
+        });
+      } catch (err) {
+        setSkillStatus(`スキル削除に失敗しました: ${err.message}`, "error");
+      }
+    });
+
+    actions.append(editBtn, delBtn);
+    li.append(info, actions);
+    els.skillList.appendChild(li);
+  });
+
+  applyBusyState();
 }
 
 function buildCardInputs() {
@@ -189,16 +384,11 @@ function buildCardInputs() {
         </label>
         <label>GP<input type="number" data-idx="${i}" data-field="gp" min="0" step="any" placeholder="例: 18000" /></label>
         <label>
-          スキル種別
-          <select data-idx="${i}" data-field="skillType">
-            <option value="none">なし</option>
-            <option value="score_rate">スコアUP（%）</option>
-            <option value="combo_fixed">コンボ補正（pt）</option>
+          紐づけスキル
+          <select data-idx="${i}" data-field="skillId">
+            <option value="">スキルなし</option>
           </select>
         </label>
-        <label>必要ノーツ数<input type="number" data-idx="${i}" data-field="requiredNotes" min="0" step="1" placeholder="例: 50" /></label>
-        <label>発動ノーツ数<input type="number" data-idx="${i}" data-field="activeNotes" min="0" step="1" placeholder="例: 25" /></label>
-        <label>効果（% / pt）<input type="number" data-idx="${i}" data-field="effect" min="0" step="any" placeholder="例: 30 / 300" /></label>
       </div>
     `;
     els.cardsContainer.appendChild(row);
@@ -213,16 +403,11 @@ function renderMasterSelects() {
     cardMaster.forEach((card) => {
       const opt = document.createElement("option");
       opt.value = card.id;
-      const attrText = attributeLabel(card.attribute);
-      const typeText = typeLabel(card.type);
-      opt.textContent = `${card.name}（${attrText}/${typeText}・GP ${Number(card.gp || 0).toLocaleString("ja-JP")}）`;
+      const skill = findSkillById(card.skillId);
+      opt.textContent = `${card.name}（${attributeLabel(card.attribute)}/${typeLabel(card.type)}・GP ${Number(card.gp || 0).toLocaleString("ja-JP")}・${skill.name}）`;
       select.appendChild(opt);
     });
-    if (currentVal && cardMaster.some((c) => c.id === currentVal)) {
-      select.value = currentVal;
-    } else {
-      select.value = "";
-    }
+    select.value = currentVal && cardMaster.some((c) => c.id === currentVal) ? currentVal : "";
   });
 }
 
@@ -230,7 +415,6 @@ function applyMasterCardToSlot(slotIndex, cardId) {
   const found = cardMaster.find((c) => c.id === cardId);
   if (!found) return;
 
-  const normalizeField = (val) => (val === 0 || val === "" || val == null ? "" : val);
   const setVal = (field, val) => {
     const el = els.cardsContainer.querySelector(`[data-idx="${slotIndex}"][data-field="${field}"]`);
     if (el) el.value = val;
@@ -238,11 +422,8 @@ function applyMasterCardToSlot(slotIndex, cardId) {
 
   setVal("attribute", found.attribute || "");
   setVal("type", found.type || "");
-  setVal("gp", normalizeField(found.gp));
-  setVal("skillType", found.skillType || "none");
-  setVal("requiredNotes", normalizeField(found.requiredNotes));
-  setVal("activeNotes", normalizeField(found.activeNotes));
-  setVal("effect", normalizeField(found.effect));
+  setVal("gp", found.gp === 0 || found.gp == null ? "" : found.gp);
+  setVal("skillId", found.skillId || "");
   render();
 }
 
@@ -255,12 +436,12 @@ function renderMasterList() {
   }
 
   cardMaster.forEach((card) => {
-    const meta = skillMeta(card.skillType);
+    const skill = findSkillById(card.skillId);
     const li = document.createElement("li");
     li.className = "preset-item";
 
     const info = document.createElement("span");
-    info.textContent = `${card.name}（${attributeLabel(card.attribute)} / ${typeLabel(card.type)} / GP ${Number(card.gp || 0).toLocaleString("ja-JP")} / ${meta.short}）`;
+    info.textContent = `${card.name}（${attributeLabel(card.attribute)} / ${typeLabel(card.type)} / GP ${Number(card.gp || 0).toLocaleString("ja-JP")} / スキル: ${skill.name}）`;
 
     const actions = document.createElement("div");
     actions.className = "preset-actions";
@@ -278,10 +459,7 @@ function renderMasterList() {
       if (els.masterAttribute) els.masterAttribute.value = card.attribute || "";
       if (els.masterType) els.masterType.value = card.type || "";
       if (els.masterGp) els.masterGp.value = card.gp ?? "";
-      if (els.masterSkillType) els.masterSkillType.value = card.skillType || "none";
-      if (els.masterRequiredNotes) els.masterRequiredNotes.value = card.requiredNotes ?? "";
-      if (els.masterActiveNotes) els.masterActiveNotes.value = card.activeNotes ?? "";
-      if (els.masterEffect) els.masterEffect.value = card.effect ?? "";
+      if (els.masterSkillId) els.masterSkillId.value = card.skillId || "";
       setMasterStatus(`「${card.name}」を編集中`, "info");
     });
 
@@ -293,16 +471,15 @@ function renderMasterList() {
     delBtn.textContent = "削除";
     delBtn.addEventListener("click", async () => {
       if (syncingAction) return;
-      const ok = window.confirm(`「${card.name}」をスプレッドシートから削除しますか？`);
-      if (!ok) return;
-
+      if (!window.confirm(`「${card.name}」をスプレッドシートから削除しますか？`)) return;
       try {
-        await runMasterTask("delete", {
-          cardId: card.id,
+        await runSyncTask("delete", {
+          targetId: card.id,
+          statusTarget: "card",
           statusText: `「${card.name}」をスプレッドシートから削除中...`,
           fn: async () => {
             await deleteCardMasterRequest(card.id);
-            await fetchCardMasterInternal();
+            await fetchAllMastersInternal();
             setMasterStatus(`「${card.name}」を削除しました。`, "info");
           },
         });
@@ -316,7 +493,7 @@ function renderMasterList() {
     els.masterList.appendChild(li);
   });
 
-  applyMasterBusyState();
+  applyBusyState();
 }
 
 function loadCachedCardMaster() {
@@ -329,7 +506,7 @@ function loadCachedCardMaster() {
   return cardMaster;
 }
 
-async function fetchCardMasterInternal() {
+async function fetchAllMastersInternal() {
   try {
     const res = await fetch(GAS_WEB_APP_URL, { method: "GET", cache: "no-store" });
     const data = await res.json();
@@ -338,29 +515,46 @@ async function fetchCardMasterInternal() {
     }
     cardMaster = data.cards;
     localStorage.setItem(STORAGE_KEY_CARD_MASTER, JSON.stringify(cardMaster));
+
+    if (Array.isArray(data.skills)) {
+      skillMaster = data.skills.map(normalizeSkillRecord).filter((s) => s.id && s.name);
+      saveSkillMaster();
+    }
+
+    renderSkillSelects();
+    renderSkillList();
     renderMasterSelects();
     renderMasterList();
-    return { ok: true, error: "" };
+    return { ok: true, error: "", skillsCount: skillMaster.length, cardsCount: cardMaster.length };
   } catch (err) {
     loadCachedCardMaster();
+    loadCachedSkillMaster();
+    renderSkillSelects();
+    renderSkillList();
     renderMasterSelects();
     renderMasterList();
     return { ok: false, error: err.message };
   }
 }
 
-async function fetchCardMaster() {
-  const result = await runMasterTask("sync", {
-    statusText: "スプレッドシートと同期中...",
-    fn: fetchCardMasterInternal,
+async function fetchAllMasters() {
+  const result = await runSyncTask("sync", {
+    statusTarget: "card",
+    statusText: "スプレッドシート（cards / skills）と同期中...",
+    fn: async () => {
+      setSkillStatus("スプレッドシート（skills）と同期中...", "busy");
+      return fetchAllMastersInternal();
+    },
   });
-  if (!result) return cardMaster;
+  if (!result) return;
   if (result.ok) {
-    setMasterStatus(`スプレッドシート同期完了（${cardMaster.length}件）`, "info");
+    setMasterStatus(`スプレッドシート同期完了（カード ${result.cardsCount}件）`, "info");
+    setSkillStatus(`スプレッドシート同期完了（スキル ${result.skillsCount}件）`, "info");
+    render();
   } else {
     setMasterStatus(`オフライン/キャッシュ表示中: ${result.error}`, "error");
+    setSkillStatus(`オフライン/キャッシュ表示中: ${result.error}`, "error");
   }
-  return cardMaster;
 }
 
 async function upsertCardMasterRequest(card) {
@@ -384,14 +578,36 @@ async function deleteCardMasterRequest(id) {
   if (!data.ok) throw new Error(data.error || "削除に失敗しました");
 }
 
+async function upsertSkillMasterRequest(skill) {
+  const res = await fetch(GAS_WEB_APP_URL, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({ action: "upsertSkill", skill }),
+  });
+  const data = await res.json();
+  if (!data.ok) throw new Error(data.error || "スキル登録に失敗しました");
+  return data.skill;
+}
+
+async function deleteSkillMasterRequest(id) {
+  const res = await fetch(GAS_WEB_APP_URL, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({ action: "deleteSkill", id }),
+  });
+  const data = await res.json();
+  if (!data.ok) throw new Error(data.error || "スキル削除に失敗しました");
+}
+
 function syncCardStyles(state) {
   state.cards.forEach((c, i) => {
+    const skill = findSkillById(c.skillId);
+    const meta = skillSummaryMeta(skill);
     const row = els.cardsContainer.children[i];
     const badge = row?.querySelector(`[data-badge="${i}"]`);
-    const meta = skillMeta(c.skillType);
-    if (row) row.dataset.skill = c.skillType;
+    if (row) row.dataset.skill = meta.badgeClass;
     if (badge) {
-      badge.textContent = meta.label;
+      badge.textContent = skill.id ? `${skill.name}（${meta.short}）` : "なし";
       badge.className = `skill-badge ${meta.badgeClass}`;
     }
   });
@@ -400,23 +616,13 @@ function syncCardStyles(state) {
 function readState() {
   const cards = [];
   for (let i = 0; i < CARD_COUNT; i++) {
-    const cardId = els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="cardId"]`)?.value || "";
-    const attribute = els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="attribute"]`)?.value || "";
-    const type = els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="type"]`)?.value || "";
     const gpRaw = els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="gp"]`).value;
-    const skillType = els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="skillType"]`).value;
-    const reqRaw = els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="requiredNotes"]`).value;
-    const actRaw = els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="activeNotes"]`).value;
-    const effRaw = els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="effect"]`).value;
     cards.push({
-      cardId,
-      attribute,
-      type,
+      cardId: els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="cardId"]`)?.value || "",
+      attribute: els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="attribute"]`)?.value || "",
+      type: els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="type"]`)?.value || "",
       gp: gpRaw === "" ? "" : Math.max(0, Number(gpRaw) || 0),
-      skillType,
-      requiredNotes: reqRaw === "" ? "" : Math.max(0, Number(reqRaw) || 0),
-      activeNotes: actRaw === "" ? "" : Math.max(0, Number(actRaw) || 0),
-      effect: effRaw === "" ? "" : Math.max(0, Number(effRaw) || 0),
+      skillId: els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="skillId"]`)?.value || "",
     });
   }
   const boostRaw = els.leaderGpBoost.value;
@@ -430,36 +636,32 @@ function readState() {
 function writeState(state) {
   els.notes.value = state.notes ?? 750;
   els.leaderGpBoost.value = state.leaderGpBoost === 0 || state.leaderGpBoost === "" ? "" : state.leaderGpBoost;
+
   for (let i = 0; i < CARD_COUNT; i++) {
     const c = state.cards[i] || EMPTY_CARD;
-    const normalizeField = (val) => (val === 0 || val === "" || val == null ? "" : val);
     const cardIdSelect = els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="cardId"]`);
     if (cardIdSelect) {
-      const nextId = c.cardId || "";
-      cardIdSelect.value = cardMaster.some((m) => m.id === nextId) ? nextId : "";
+      cardIdSelect.value = cardMaster.some((m) => m.id === (c.cardId || "")) ? c.cardId : "";
     }
     const attrSelect = els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="attribute"]`);
     if (attrSelect) attrSelect.value = c.attribute ?? "";
     const typeSelect = els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="type"]`);
     if (typeSelect) typeSelect.value = c.type ?? "";
-    els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="gp"]`).value = normalizeField(c.gp);
-    els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="skillType"]`).value = c.skillType ?? "none";
-    els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="requiredNotes"]`).value = normalizeField(c.requiredNotes);
-    els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="activeNotes"]`).value = normalizeField(c.activeNotes);
-    els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="effect"]`).value = normalizeField(c.effect);
+    els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="gp"]`).value =
+      c.gp === 0 || c.gp === "" || c.gp == null ? "" : c.gp;
+    const skillSelect = els.cardsContainer.querySelector(`[data-idx="${i}"][data-field="skillId"]`);
+    if (skillSelect) {
+      skillSelect.value = skillMaster.some((s) => s.id === (c.skillId || "")) ? c.skillId : "";
+    }
   }
 }
 
 function getActiveNoteFlags(notes, requiredNotes, activeNotes) {
   const flags = new Uint8Array(notes);
   if (requiredNotes <= 0 || activeNotes <= 0) return flags;
-
   for (let trigger = requiredNotes; trigger < notes; trigger += requiredNotes) {
-    const start = trigger;
-    const end = Math.min(notes, start + activeNotes);
-    for (let i = start; i < end; i++) {
-      flags[i] = 1;
-    }
+    const end = Math.min(notes, trigger + activeNotes);
+    for (let i = trigger; i < end; i++) flags[i] = 1;
   }
   return flags;
 }
@@ -467,9 +669,7 @@ function getActiveNoteFlags(notes, requiredNotes, activeNotes) {
 function countTriggers(notes, requiredNotes, activeNotes) {
   if (requiredNotes <= 0 || activeNotes <= 0) return 0;
   let count = 0;
-  for (let trigger = requiredNotes; trigger < notes; trigger += requiredNotes) {
-    count++;
-  }
+  for (let trigger = requiredNotes; trigger < notes; trigger += requiredNotes) count++;
   return count;
 }
 
@@ -489,29 +689,58 @@ function calculateScore(state) {
 
   const comboPerNote = new Float64Array(n);
   const rateSumPerNote = new Float64Array(n);
-  const cardFlags = state.cards.map((c) => {
-    const req = Math.max(0, Number(c.requiredNotes) || 0);
-    const act = Math.max(0, Number(c.activeNotes) || 0);
-    return c.skillType === "none" ? new Uint8Array(n) : getActiveNoteFlags(n, req, act);
-  });
+  const slotSkills = state.cards.map((c) => findSkillById(c.skillId));
+
+  const cardFlags = slotSkills.map((s) =>
+    getActiveNoteFlags(n, Math.max(0, Number(s.requiredNotes) || 0), Math.max(0, Number(s.activeNotes) || 0))
+  );
+
+  const cardRatePerNote = state.cards.map(() => new Float64Array(n));
+  const cardComboPerNote = state.cards.map(() => new Float64Array(n));
 
   const cardStats = state.cards.map((c, idx) => {
+    const s = slotSkills[idx];
     const flags = cardFlags[idx];
-    const req = Math.max(0, Number(c.requiredNotes) || 0);
-    const act = Math.max(0, Number(c.activeNotes) || 0);
-    const eff = Math.max(0, Number(c.effect) || 0);
-    let activeCount = 0;
-    const triggers = c.skillType === "none" ? 0 : countTriggers(n, req, act);
+    const req = Math.max(0, Number(s.requiredNotes) || 0);
+    const act = Math.max(0, Number(s.activeNotes) || 0);
+    const rate = Math.max(0, Number(s.scoreRate) || 0);
+    const combo = Math.max(0, Number(s.comboBonus) || 0);
+    const threshold = Math.max(0, Number(s.comboThreshold) || 0);
+    const dir = Number(s.splitDirection) || 0;
 
-    if (c.skillType !== "none" && req > 0 && act > 0) {
+    let activeCount = 0;
+    const triggers = countTriggers(n, req, act);
+
+    if (req > 0 && act > 0) {
       for (let i = 0; i < n; i++) {
         if (!flags[i]) continue;
         activeCount++;
-        if (c.skillType === "combo_fixed") comboPerNote[i] += eff;
-        else if (c.skillType === "score_rate") rateSumPerNote[i] += eff;
+        const currentCombo = i + 1;
+
+        let applyRate = rate;
+        let applyCombo = combo;
+        if (threshold > 0 && (dir === 1 || dir === 2)) {
+          const isBefore = currentCombo < threshold;
+          if (dir === 1) {
+            applyRate = isBefore ? rate : 0;
+            applyCombo = isBefore ? 0 : combo;
+          } else {
+            applyRate = isBefore ? 0 : rate;
+            applyCombo = isBefore ? combo : 0;
+          }
+        }
+
+        if (applyRate > 0) {
+          rateSumPerNote[i] += applyRate;
+          cardRatePerNote[idx][i] = applyRate;
+        }
+        if (applyCombo > 0) {
+          comboPerNote[i] += applyCombo;
+          cardComboPerNote[idx][i] = applyCombo;
+        }
       }
     }
-    return { index: idx + 1, skillType: c.skillType, triggers, activeCount, effect: eff, add: 0 };
+    return { index: idx + 1, skill: s, triggers, activeCount, add: 0 };
   });
 
   let comboScoreRaw = 0;
@@ -530,20 +759,13 @@ function calculateScore(state) {
 
   for (let i = 0; i < n; i++) {
     const totalRate = rateSumPerNote[i];
-    if (totalRate <= 0) continue;
     for (let idx = 0; idx < CARD_COUNT; idx++) {
-      const c = state.cards[idx];
-      const eff = Math.max(0, Number(c.effect) || 0);
-      if (c.skillType === "score_rate" && cardFlags[idx][i]) {
-        cardStats[idx].add += noteSkillGain[i] * (eff / totalRate);
+      cardStats[idx].add += cardComboPerNote[idx][i];
+      if (totalRate > 0 && cardRatePerNote[idx][i] > 0) {
+        cardStats[idx].add += noteSkillGain[i] * (cardRatePerNote[idx][i] / totalRate);
       }
     }
   }
-
-  state.cards.forEach((c, idx) => {
-    const eff = Math.max(0, Number(c.effect) || 0);
-    if (c.skillType === "combo_fixed") cardStats[idx].add = cardStats[idx].activeCount * eff;
-  });
 
   const baseScore = Math.round(baseTotalRaw);
   const comboScore = Math.round(comboScoreRaw);
@@ -579,11 +801,11 @@ function render() {
 
   els.cardContributions.innerHTML = "";
   res.contributions.forEach((item) => {
-    const meta = skillMeta(item.skillType);
+    const meta = skillSummaryMeta(item.skill);
     const li = document.createElement("li");
     li.className = "contrib-item";
     li.innerHTML = `
-      <span><strong>カード${item.index}</strong> <span class="contrib-meta">(${meta.short} / ${item.triggers}回・${item.activeCount}ノーツ)</span></span>
+      <span><strong>カード${item.index}</strong> <span class="contrib-meta">(${item.skill.name} / ${meta.short} / ${item.triggers}回・${item.activeCount}ノーツ)</span></span>
       <span class="contrib-gain">+${Math.round(item.add).toLocaleString("ja-JP")}</span>
     `;
     els.cardContributions.appendChild(li);
@@ -648,6 +870,60 @@ function renderPresets() {
   });
 }
 
+function bindSkillEvents() {
+  if (els.skillForm) {
+    els.skillForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (syncingAction) return;
+
+      const name = String(els.skillName?.value || "").trim();
+      if (!name) {
+        setSkillStatus("スキル名を入力してください。", "error");
+        return;
+      }
+
+      const num = (el) => Math.max(0, Number(el?.value) || 0);
+      const dirRaw = Number(els.skillSplitDirection?.value || 0);
+      const skill = normalizeSkillRecord({
+        id: String(els.skillId?.value || "").trim(),
+        name,
+        requiredNotes: num(els.skillRequiredNotes),
+        activeNotes: num(els.skillActiveNotes),
+        scoreRate: num(els.skillScoreRate),
+        comboBonus: num(els.skillComboBonus),
+        comboThreshold: num(els.skillComboThreshold),
+        splitDirection: dirRaw === 1 || dirRaw === 2 ? dirRaw : 0,
+      });
+
+      try {
+        await runSyncTask("skill-save", {
+          statusTarget: "skill",
+          statusText: "スプレッドシート（skills）へ保存中...",
+          fn: async () => {
+            await upsertSkillMasterRequest(skill);
+            await fetchAllMastersInternal();
+            if (els.skillId) els.skillId.value = "";
+            els.skillForm.reset();
+            render();
+            setSkillStatus(`スキル「${name}」を保存しました。`, "info");
+          },
+        });
+      } catch (err) {
+        setSkillStatus(`スキル保存に失敗しました: ${err.message}`, "error");
+      }
+    });
+  }
+
+  if (els.skillReset) {
+    els.skillReset.addEventListener("click", () => {
+      if (syncingAction) return;
+      if (els.skillId) els.skillId.value = "";
+      els.skillForm?.reset();
+      setSkillStatus("入力をクリアしました。", "info");
+    });
+  }
+}
+
 function bindMasterEvents() {
   if (els.masterForm) {
     els.masterForm.addEventListener("submit", async (e) => {
@@ -666,18 +942,16 @@ function bindMasterEvents() {
         attribute: els.masterAttribute?.value || "",
         type: els.masterType?.value || "",
         gp: Math.max(0, Number(els.masterGp?.value) || 0),
-        skillType: els.masterSkillType?.value || "none",
-        requiredNotes: Math.max(0, Number(els.masterRequiredNotes?.value) || 0),
-        activeNotes: Math.max(0, Number(els.masterActiveNotes?.value) || 0),
-        effect: Math.max(0, Number(els.masterEffect?.value) || 0),
+        skillId: els.masterSkillId?.value || "",
       };
 
       try {
-        await runMasterTask("save", {
-          statusText: "スプレッドシートへ保存中...",
+        await runSyncTask("save", {
+          statusTarget: "card",
+          statusText: "スプレッドシート（cards）へ保存中...",
           fn: async () => {
             await upsertCardMasterRequest(card);
-            await fetchCardMasterInternal();
+            await fetchAllMastersInternal();
             if (els.masterId) els.masterId.value = "";
             els.masterForm.reset();
             setMasterStatus(`「${name}」を登録しました。`, "info");
@@ -700,12 +974,16 @@ function bindMasterEvents() {
 
   if (els.masterSync) {
     els.masterSync.addEventListener("click", async () => {
-      await fetchCardMaster();
+      await fetchAllMasters();
     });
   }
 }
 
+loadCachedSkillMaster();
 buildCardInputs();
+renderSkillSelects();
+renderSkillList();
+bindSkillEvents();
 bindMasterEvents();
 
 els.cardsContainer.addEventListener("change", (e) => {
@@ -713,9 +991,9 @@ els.cardsContainer.addEventListener("change", (e) => {
   if (!(target instanceof HTMLSelectElement)) return;
   if (target.dataset.field === "cardId") {
     const slotIndex = Number(target.dataset.idx);
-    if (target.value) {
-      applyMasterCardToSlot(slotIndex, target.value);
-    }
+    if (target.value) applyMasterCardToSlot(slotIndex, target.value);
+  } else if (target.dataset.field === "skillId") {
+    render();
   }
 });
 
@@ -753,4 +1031,4 @@ try {
 
 render();
 renderPresets();
-fetchCardMaster();
+fetchAllMasters();

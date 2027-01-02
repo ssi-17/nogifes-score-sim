@@ -10,7 +10,7 @@
   <main class="app">
     <header class="app-header">
       <h1>乃木フェス スコア計算シミュレーター</h1>
-      <p class="subtitle">5枚編成・GP・スキル発動区間から推定スコアとカード別寄与度を算出します。</p>
+      <p class="subtitle">スキルマスタとカードマスタを紐づけ、5枚編成の推定スコアと寄与度を算出します。</p>
     </header>
 
     <div class="layout">
@@ -34,6 +34,57 @@
             <button type="button" id="reset-btn" class="danger">リセット</button>
           </div>
         </form>
+
+        <section class="master-panel" aria-label="スキルマスタ管理">
+          <div class="master-header">
+            <h2>スキルマスタ</h2>
+          </div>
+          <p id="skill-master-status" class="master-status" data-state="info">ローカル管理中</p>
+
+          <form id="skill-master-form" class="master-form">
+            <input type="hidden" id="skill-master-id" />
+            <div class="master-fields">
+              <label>
+                スキル名
+                <input type="text" id="skill-master-name" placeholder="例: ジャストコンボ（L）" required />
+              </label>
+              <label>
+                必要ノーツ
+                <input type="number" id="skill-master-required-notes" min="0" step="1" placeholder="例: 50" />
+              </label>
+              <label>
+                発動ノーツ
+                <input type="number" id="skill-master-active-notes" min="0" step="1" placeholder="例: 20" />
+              </label>
+              <label>
+                スキルアップ（%）
+                <input type="number" id="skill-master-score-rate" min="0" step="any" placeholder="例: 30" />
+              </label>
+              <label>
+                コンボボーナス（pt）
+                <input type="number" id="skill-master-combo-bonus" min="0" step="any" placeholder="例: 300" />
+              </label>
+              <label>
+                分岐コンボ数
+                <input type="number" id="skill-master-combo-threshold" min="0" step="1" placeholder="例: 100（0で分岐なし）" />
+              </label>
+              <label>
+                分岐後効果
+                <select id="skill-master-split-direction">
+                  <option value="0">0: 分岐なし（両方適用）</option>
+                  <option value="1">1: スキルアップ → コンボボーナス</option>
+                  <option value="2">2: コンボボーナス → スキルアップ</option>
+                </select>
+              </label>
+            </div>
+            <div class="actions">
+              <button type="submit">スキルを保存</button>
+              <button type="button" id="skill-master-reset" class="secondary">入力クリア</button>
+            </div>
+          </form>
+
+          <ul id="skill-master-list" class="preset-list"></ul>
+        </section>
 
         <section class="master-panel" aria-label="カードマスター管理">
           <div class="master-header">
@@ -74,24 +125,10 @@
                 <input type="number" id="master-card-gp" min="0" step="any" placeholder="例: 18000" />
               </label>
               <label>
-                スキル種別
-                <select id="master-card-skill-type">
-                  <option value="none">なし</option>
-                  <option value="score_rate">スコアUP（%）</option>
-                  <option value="combo_fixed">コンボ補正（pt）</option>
+                紐づけスキル
+                <select id="master-card-skill-id">
+                  <option value="">スキルなし</option>
                 </select>
-              </label>
-              <label>
-                必要ノーツ数
-                <input type="number" id="master-card-required-notes" min="0" step="1" placeholder="例: 50" />
-              </label>
-              <label>
-                発動ノーツ数
-                <input type="number" id="master-card-active-notes" min="0" step="1" placeholder="例: 25" />
-              </label>
-              <label>
-                効果（% / pt）
-                <input type="number" id="master-card-effect" min="0" step="any" placeholder="例: 30 / 300" />
               </label>
             </div>
             <div class="actions">
