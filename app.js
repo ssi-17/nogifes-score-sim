@@ -59,6 +59,7 @@ const els = {
   skillComboThreshold: document.getElementById("skill-master-combo-threshold"),
   skillSplitDirection: document.getElementById("skill-master-split-direction"),
   skillReset: document.getElementById("skill-master-reset"),
+  skillSync: document.getElementById("skill-master-sync"),
   skillStatus: document.getElementById("skill-master-status"),
   skillList: document.getElementById("skill-master-list"),
   // カードマスタ
@@ -80,15 +81,37 @@ let cardMaster = [];
 let syncingAction = null; // "sync" | "save" | "delete" | "skill-save" | "skill-delete" | null
 let busyTargetId = "";
 
-function setSkillStatus(message, state = "info") {
+const syncMeta = {
+  cards: { state: "info", count: 0, lastSyncedAt: "" },
+  skills: { state: "info", count: 0, lastSyncedAt: "" },
+};
+
+function formatTimeNow() {
+  return new Date().toLocaleTimeString("ja-JP", { hour12: false });
+}
+
+function formatScopedStatus(scope, message, state) {
+  const meta = syncMeta[scope];
+  const parts = [`[${scope === "cards" ? "cards" : "skills"}] ${message}`];
+  if (state === "info" && meta.lastSyncedAt) {
+    parts.push(`最終同期 ${meta.lastSyncedAt}`);
+  } else if (meta.lastSyncedAt) {
+    parts.push(`前回成功 ${meta.lastSyncedAt}`);
+  } else {
+    parts.push("未同期");
+  }
+  return parts.join(" / ");
+}
+
+function setSkillStatus(message, state = "info", { includeMeta = true } = {}) {
   if (!els.skillStatus) return;
-  els.skillStatus.textContent = message;
+  els.skillStatus.textContent = includeMeta ? formatScopedStatus("skills", message, state) : message;
   els.skillStatus.dataset.state = state;
 }
 
-function setMasterStatus(message, state = "info") {
+function setMasterStatus(message, state = "info", { includeMeta = true } = {}) {
   if (!els.masterStatus) return;
-  els.masterStatus.textContent = message;
+  els.masterStatus.textContent = includeMeta ? formatScopedStatus("cards", message, state) : message;
   els.masterStatus.dataset.state = state;
 }
 
@@ -108,11 +131,12 @@ function applyBusyState() {
   if (els.masterForm) els.masterForm.setAttribute("aria-busy", String(isBusy));
   if (els.skillForm) els.skillForm.setAttribute("aria-busy", String(isBusy));
 
-  if (els.masterSync) {
-    els.masterSync.disabled = isBusy;
-    els.masterSync.dataset.busy = String(syncingAction === "sync");
-    els.masterSync.textContent = syncingAction === "sync" ? "再同期中..." : "シート再同期";
-  }
+  [els.masterSync, els.skillSync].forEach((btn) => {
+    if (!btn) return;
+    btn.disabled = isBusy;
+    btn.dataset.busy = String(syncingAction === "sync");
+    btn.textContent = syncingAction === "sync" ? "再同期中..." : "シート再同期";
+  });
 
   if (cardSubmitBtn) {
     cardSubmitBtn.disabled = isBusy;
@@ -161,8 +185,8 @@ async function runSyncTask(action, { targetId = "", statusTarget = "card", statu
   if (syncingAction) return null;
   syncingAction = action;
   busyTargetId = targetId;
-  if (statusTarget === "skill") setSkillStatus(statusText, "busy");
-  else setMasterStatus(statusText, "busy");
+  if (statusTarget === "skill") setSkillStatus(statusText, "busy", { includeMeta: false });
+  else setMasterStatus(statusText, "busy", { includeMeta: false });
   applyBusyState();
   try {
     return await fn();
@@ -326,6 +350,7 @@ function renderSkillList() {
             await deleteSkillMasterRequest(skill.id);
             await fetchAllMastersInternal();
             render();
+            syncMeta.skills = { ...syncMeta.skills, count: skillMaster.length, lastSyncedAt: formatTimeNow() };
             setSkillStatus(`スキル「${skill.name}」を削除しました。`, "info");
           },
         });
@@ -480,6 +505,7 @@ function renderMasterList() {
           fn: async () => {
             await deleteCardMasterRequest(card.id);
             await fetchAllMastersInternal();
+            syncMeta.cards = { ...syncMeta.cards, count: cardMaster.length, lastSyncedAt: formatTimeNow() };
             setMasterStatus(`「${card.name}」を削除しました。`, "info");
           },
         });
@@ -516,16 +542,29 @@ async function fetchAllMastersInternal() {
     cardMaster = data.cards;
     localStorage.setItem(STORAGE_KEY_CARD_MASTER, JSON.stringify(cardMaster));
 
+    let skillsWarning = "";
     if (Array.isArray(data.skills)) {
       skillMaster = data.skills.map(normalizeSkillRecord).filter((s) => s.id && s.name);
       saveSkillMaster();
+    } else {
+      loadCachedSkillMaster();
+      skillsWarning =
+        data.skills === undefined
+          ? "GAS 応答に skills 配列が含まれません（Code.gs 未更新または再デプロイ待ちの可能性）"
+          : `GAS 応答の skills が配列ではありません（型: ${typeof data.skills}）`;
     }
 
     renderSkillSelects();
     renderSkillList();
     renderMasterSelects();
     renderMasterList();
-    return { ok: true, error: "", skillsCount: skillMaster.length, cardsCount: cardMaster.length };
+    return {
+      ok: true,
+      error: "",
+      skillsWarning,
+      skillsCount: skillMaster.length,
+      cardsCount: cardMaster.length,
+    };
   } catch (err) {
     loadCachedCardMaster();
     loadCachedSkillMaster();
@@ -533,27 +572,39 @@ async function fetchAllMastersInternal() {
     renderSkillList();
     renderMasterSelects();
     renderMasterList();
-    return { ok: false, error: err.message };
+    return { ok: false, error: err.message, skillsWarning: "" };
   }
 }
 
 async function fetchAllMasters() {
   const result = await runSyncTask("sync", {
     statusTarget: "card",
-    statusText: "スプレッドシート（cards / skills）と同期中...",
+    statusText: "スプレッドシートと同期中...",
     fn: async () => {
-      setSkillStatus("スプレッドシート（skills）と同期中...", "busy");
+      setSkillStatus("スプレッドシートと同期中...", "busy", { includeMeta: false });
       return fetchAllMastersInternal();
     },
   });
   if (!result) return;
+
   if (result.ok) {
-    setMasterStatus(`スプレッドシート同期完了（カード ${result.cardsCount}件）`, "info");
-    setSkillStatus(`スプレッドシート同期完了（スキル ${result.skillsCount}件）`, "info");
+    const syncedAt = formatTimeNow();
+    syncMeta.cards = { state: "info", count: result.cardsCount, lastSyncedAt: syncedAt };
+    setMasterStatus(`同期完了（${result.cardsCount}件）`, "info");
+
+    if (result.skillsWarning) {
+      syncMeta.skills = { ...syncMeta.skills, state: "error", count: result.skillsCount };
+      setSkillStatus(`${result.skillsWarning}・キャッシュ ${result.skillsCount}件`, "error");
+    } else {
+      syncMeta.skills = { state: "info", count: result.skillsCount, lastSyncedAt: syncedAt };
+      setSkillStatus(`同期完了（${result.skillsCount}件）`, "info");
+    }
     render();
   } else {
-    setMasterStatus(`オフライン/キャッシュ表示中: ${result.error}`, "error");
-    setSkillStatus(`オフライン/キャッシュ表示中: ${result.error}`, "error");
+    syncMeta.cards = { ...syncMeta.cards, state: "error" };
+    syncMeta.skills = { ...syncMeta.skills, state: "error" };
+    setMasterStatus(`取得失敗（キャッシュ表示中）: ${result.error}`, "error");
+    setSkillStatus(`取得失敗（キャッシュ表示中）: ${result.error}`, "error");
   }
 }
 
@@ -905,6 +956,7 @@ function bindSkillEvents() {
             if (els.skillId) els.skillId.value = "";
             els.skillForm.reset();
             render();
+            syncMeta.skills = { ...syncMeta.skills, count: skillMaster.length, lastSyncedAt: formatTimeNow() };
             setSkillStatus(`スキル「${name}」を保存しました。`, "info");
           },
         });
@@ -920,6 +972,12 @@ function bindSkillEvents() {
       if (els.skillId) els.skillId.value = "";
       els.skillForm?.reset();
       setSkillStatus("入力をクリアしました。", "info");
+    });
+  }
+
+  if (els.skillSync) {
+    els.skillSync.addEventListener("click", async () => {
+      await fetchAllMasters();
     });
   }
 }
@@ -954,6 +1012,7 @@ function bindMasterEvents() {
             await fetchAllMastersInternal();
             if (els.masterId) els.masterId.value = "";
             els.masterForm.reset();
+            syncMeta.cards = { ...syncMeta.cards, count: cardMaster.length, lastSyncedAt: formatTimeNow() };
             setMasterStatus(`「${name}」を登録しました。`, "info");
           },
         });
